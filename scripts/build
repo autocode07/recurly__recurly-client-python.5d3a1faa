@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -e
+
+# Install deps
+pip3 install -r requirements-test.txt
+pip3 install -r requirements-optional.txt || true
+
+# Build docs
+cd docs/
+sphinx-apidoc -f -o source/ ../recurly
+make html
