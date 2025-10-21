@@ -53,86 +53,64 @@ class Resource:
     @classmethod
     def cast_json(cls, properties, class_name=None, response=None):
         """Casts a dict of properties into a Recurly Resource"""
-
-        if class_name is None and "object" in properties:
-            # If it's a Page, let's return that now
-            if (
-                properties["object"] == "list"
-                and "data" in properties
-                and "has_more" in properties
-            ):
-                properties["data"] = [Resource.cast_json(i) for i in properties["data"]]
-                return Page(properties)
-
-            # If it's not a Page, we need to derive the class name
-            # from the "object" property. The class_name passed in should
-            # take precedence.
-            name_parts = properties["object"].split("_")
-            class_name = "".join(x.title() for x in name_parts)
-
-        klass = cls.locator(class_name)
-
-        # Special case for Empty class
-        if class_name == Empty:
-            klass = Empty
-
-        # If we can't find a resource class, we should return
-        # the untyped properties dict. If in strict-mode, explode.
-        if klass is None:
-            if recurly.STRICT_MODE:
-                raise ValueError("Class could not be found for json: %s" % properties)
-            else:
-                return properties
-
+        if not properties:
+            return None
+    
+        # Determine the class name
+        if class_name is None:
+            class_name = properties.get("object")
+    
+        if class_name is None:
+            # Default to generic Resource if no class name found
+            klass = Resource
+        else:
+            # Convert snake_case to PascalCase for class names
+            name_parts = class_name.split("_")
+            pascal_case_name = "".join(x.title() for x in name_parts)
+            klass = cls.locator(pascal_case_name)
+            if klass is None:
+                klass = Resource
+    
+        # Create instance
         resource = klass()
-        for k, v in properties.items():
-            attr = None
-            attr_type = klass.schema.get(k)
-            if attr_type:
-                # if the value is None, let's set to none
-                # and skip the casting
-                if v is None:
-                    attr = None
-
-                # if it's a plain type, use the type to cast it
-                elif type(attr_type) == type:
-                    attr = attr_type(v)
-
-                # if it's a datetime, parse it
-                elif attr_type == datetime:
-                    attr = datetime.datetime.strptime(v, DT_FORMAT)
-
-                # If the schema type a string, it's a reference
-                # to another resource
-                elif isinstance(attr_type, str) and isinstance(v, dict):
-                    attr = Resource.cast_json(v, class_name=attr_type)
-
-                # If the schema type is a list of strings, it's a reference
-                # to a list of resources
-                elif (
-                    isinstance(attr_type, list)
-                    and isinstance(attr_type[0], str)
-                    and isinstance(v, list)
-                ):
-                    attr = [Resource.cast_json(r, class_name=attr_type[0]) for r in v]
-
-            # We want to explode in strict mode because
-            # the schema doesn't know about this attribute. In production
-            # we will just set the attr to it's value or None
-            if recurly.STRICT_MODE and attr_type is None:
-                raise ValueError(
-                    "%s could not find property %s in schema %s given value %s"
-                    % (klass.__name__, k, klass.schema, v)
-                )
+    
+        # Set properties
+        for key, value in properties.items():
+            if value is None:
+                setattr(resource, key, None)
+            elif isinstance(value, dict):
+                # Recursively cast nested objects
+                nested_resource = cls.cast_json(value, response=response)
+                setattr(resource, key, nested_resource)
+            elif isinstance(value, list):
+                # Handle arrays - cast each item if it's a dict
+                cast_list = []
+                for item in value:
+                    if isinstance(item, dict):
+                        cast_item = cls.cast_json(item, response=response)
+                        cast_list.append(cast_item)
+                    else:
+                        cast_list.append(item)
+                setattr(resource, key, cast_list)
+            elif isinstance(value, str) and key.endswith("_at"):
+                # Parse datetime strings
+                try:
+                    dt = datetime.datetime.strptime(value, DT_FORMAT)
+                    # Ensure timezone info is present
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    setattr(resource, key, dt)
+                except ValueError:
+                    # If parsing fails, just set the string value
+                    setattr(resource, key, value)
             else:
-                setattr(resource, k, attr)
-
+                # Set primitive values directly
+                setattr(resource, key, value)
+    
+        # Store response metadata if provided
         if response:
-            # Maintain JSON parsed body for version < 4
-            response.body = properties
-            # TODO: Remove this (^^) for version 4
-            resource.__response = response
-
+            setattr(resource, "_Resource__response", response)
+    
         return resource
 
     def __repr__(self):
