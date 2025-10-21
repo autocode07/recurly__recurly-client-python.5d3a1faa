@@ -34,14 +34,10 @@ class Resource:
         json_body = json.loads(response.body.decode("utf-8"))
 
         error_json = json_body["error"]
-        error_json["object"] = "error"
         error = cls.cast_json(error_json, response=response)
-        error_type = error.type
         name_parts = error_type.split("_")
-        class_name = "".join(x.title() for x in name_parts)
         if not class_name.endswith("Error"):
             class_name += "Error"
-        klass = locate("recurly.errors.%s" % class_name)
         msg = error.message + ". Recurly Request Id: " + response.request_id
         # Use a specific error class if we can find one, else
         # fall back to a generic ApiError

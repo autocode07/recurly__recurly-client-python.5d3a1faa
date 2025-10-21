@@ -2401,8 +2401,8 @@ class Client(BaseClient):
         SubscriptionChange
             A subscription change.
         """
-        path = self._interpolate_path("/subscriptions/%s/change", subscription_id)
-        return self._make_request("POST", path, body, None)
+        """TODO: Implement this function"""
+        pass
 
     def remove_subscription_change(self, subscription_id):
         """Delete the pending subscription change
@@ -2716,3 +2716,4 @@ class Client(BaseClient):
         """
         path = self._interpolate_path("/purchases/preview")
         return self._make_request("POST", path, body, None)
+, body, None)
